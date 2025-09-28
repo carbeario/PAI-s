@@ -1,52 +1,65 @@
+# tests/test_mac_validation.py
+
+
 import hmac
 import hashlib
 import unittest
+import os
+import random
+import string
+from tests.utils.attack_logger import log_attack
 
-# La clave secreta debe ser conocida solo por el emisor y el receptor.
-SECRET_KEY = b"una_clave_secreta_fuerte_y_compartida"
+SECRET_KEY = os.environ.get("SECRET_KEY", "una_clave_secreta_fuerte_y_compartida").encode()
 
-def generar_hmac(message_bytes, key):
-    """Genera un HMAC (SHA256) a partir de un mensaje en bytes."""
-    # El mensaje y la clave deben ser bytes
+def generar_hmac(message_bytes: bytes, key: bytes) -> str:
     return hmac.new(key, message_bytes, hashlib.sha256).hexdigest()
 
-def validador_hmac(message_received, expected_hmac, key):
-    """
-    Recalcula el HMAC y lo compara de forma segura con el HMAC esperado.
-    """
-    # 1. El mensaje debe estar en formato bytes para el cálculo
+def validador_hmac(message_received: str, expected_hmac: str, key: bytes) -> bool:
     message_bytes = message_received.encode('utf-8')
-    
-    # 2. Recalcular el HMAC
     calculated_hmac = generar_hmac(message_bytes, key)
-    
-    # 3. Comparación segura (anti-timing attack)
     return hmac.compare_digest(calculated_hmac, expected_hmac)
 
-# --- Test de Validación HMAC ---
-print("\n--- Test de Validación de HMAC (SHA256) ---")
+# --- Attacker helpers ---
+def attacker_bruteforce_fake_hmac(message: str, attempts: int = 500) -> str:
+    """
+    Simula un atacante que intenta adivinar un HMAC por fuerza bruta (solo demo).
+    No puede generar el HMAC real sin la clave, así que esto debe fallar prácticamente siempre.
+    """
+    for _ in range(attempts):
+        guess = ''.join(random.choice('0123456789abcdef') for _ in range(64))
+        # retorno el primer intento fallido (simulamos varios intentos); en la práctica ninguno coincide
+    return guess
 
-message = "Este es el mensaje original."
-# Simular la generación del HMAC por el emisor
-hmac_original = generar_hmac(message.encode('utf-8'), SECRET_KEY)
-open('registro_hmac.txt', 'a+').write('Prueba: ')
+class TestMACValidation(unittest.TestCase):
+    def setUp(self):
+        self.message = "Este es el mensaje original."
+        self.hmac_original = generar_hmac(self.message.encode('utf-8'), SECRET_KEY)
 
-# Caso 1: Mensaje y HMAC son correctos
-print(f"Mensaje correcto: {validador_hmac(message, hmac_original, SECRET_KEY)} (Verdadero)")
-lineaRegistro1=str(validador_hmac(message, hmac_original, SECRET_KEY))
-open('registro_hmac.txt', 'a').write(lineaRegistro1+' ')
-# Caso 2: El mensaje ha sido alterado
-altered_message = "Este es el mensaje modificado."
+    def test_message_correct(self):
+        ok = validador_hmac(self.message, self.hmac_original, SECRET_KEY)
+        log_attack("test_mac_validation", "integrity_ok", False,
+                   details="Mensaje original con HMAC correcto.")
+        self.assertTrue(ok)
 
-lineaRegistro2=str(validador_hmac(altered_message, hmac_original, SECRET_KEY))
-print(f"Mensaje alterado: {validador_hmac(altered_message, hmac_original, SECRET_KEY)} (Falso)")
-open('registro_hmac.txt', 'a').write(lineaRegistro2+' ')
+    def test_message_altered_detects_tampering(self):
+        # Emisor: genera hmac del mensaje original
+        altered_message = "Este es el mensaje modificado por un atacante."
+        # Receptor: compara con el HMAC original (no coincide)
+        ok = validador_hmac(altered_message, self.hmac_original, SECRET_KEY)
+        attack_detected = not ok
+        log_attack("test_mac_validation", "tampering", attack_detected,
+                   details=f"Mensaje alterado. expected_hmac={self.hmac_original}")
+        self.assertFalse(ok)
 
-# Caso 3: El HMAC ha sido falsificado (el mensaje es el original, pero el HMAC es incorrecto)
-fake_hmac = 'a' + hmac_original[1:] 
-print(f"HMAC falsificado: {validador_hmac(message, fake_hmac, SECRET_KEY)} (Falso)")
-lineaRegistro3=str(validador_hmac(message, fake_hmac, SECRET_KEY))
-open('registro_hmac.txt', 'a').write(lineaRegistro3+' ')
-open('registro_hmac.txt', 'a').write("\n")
+    def test_attack_try_forged_hmac(self):
+        # Atacante intenta adivinar un HMAC (demo, limitado)
+        fake = attacker_bruteforce_fake_hmac(self.message, attempts=100)
+        ok = validador_hmac(self.message, fake, SECRET_KEY)
+        attack_success = ok  # si True => atacante consiguió falsificar la firma (debe ser False)
+        log_attack("test_mac_validation", "forged_hmac_attempt", attack_success,
+                   details=f"HMAC falsificado intentado: {fake}")
+        # Afirmamos que el atacante NO logró falsificar (prácticamente siempre)
+        self.assertFalse(attack_success)
 
-
+if __name__ == "__main__":
+    unittest.main()
