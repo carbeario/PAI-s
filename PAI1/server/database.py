@@ -1,37 +1,28 @@
-# server/database.py
 
+# server/database.py - implementación requerida por serversocket.py
 import sqlite3
 from datetime import datetime
+from server import security
 
 DB_FILE = "banco.db"
 
-def crear_tablas():
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
+def conectar():
+    return sqlite3.connect(DB_FILE, check_same_thread=False)
 
-    # Tabla de usuarios
+def crear_tablas():
+    conn = conectar()
+    c = conn.cursor()
+    # usuarios: store username, pwd_hash (blob), salt (blob), creado timestamp
     c.execute("""
         CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
-            password TEXT NOT NULL,
-            intentos INTEGER DEFAULT 0,
-            bloqueado_hasta TEXT DEFAULT NULL,
-            created_at TEXT NOT NULL
+            pwd_hash BLOB NOT NULL,
+            salt BLOB NOT NULL,
+            creado TIMESTAMP NOT NULL
         )
     """)
-
-    # Tabla de cuentas
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS cuentas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            account_number TEXT UNIQUE NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES usuarios (id)
-        )
-    """)
-
-    # Tabla de transacciones
+    # transacciones: origin, dest, cantidad, nonce, mac, timestamp, user_id FK
     c.execute("""
         CREATE TABLE IF NOT EXISTS transacciones (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,107 +31,93 @@ def crear_tablas():
             destino TEXT NOT NULL,
             cantidad REAL NOT NULL,
             nonce TEXT,
-            mac TEXT,
-            mac_valid INTEGER,
-            timestamp TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES usuarios (id)
+            mac BLOB,
+            timestamp TIMESTAMP NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES usuarios(id)
         )
     """)
-
     conn.commit()
     conn.close()
 
 
 def inicializar_con_datos():
+    """
+    Registro inicial:
+    - Crear tablas si no existen.
+    - Crear usuarios pre-registrados (si no existen ya).
+    - Sin transacciones previas.
+    """
     crear_tablas()
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-
-    usuarios_pre = [
-        ("alice", "password123"),
-        ("bob", "qwerty"),
-        ("carol", "123456"),
+    # usuarios pre-registrados
+    seed_users = [
+        ("admin", "admin123"),
+        ("user", "user123"),
+        ("demo", "demo123"),
     ]
-
-    for username, password in usuarios_pre:
+    for u, p in seed_users:
         try:
-            c.execute(
-                "INSERT INTO usuarios (username, password, created_at) VALUES (?, ?, ?)",
-                (username, password, datetime.now().isoformat())
-            )
-            user_id = c.lastrowid
-            # Crear cuenta asociada
-            account_number = f"ES-{user_id:04d}-{username.upper()}"
-            c.execute(
-                "INSERT INTO cuentas (user_id, account_number) VALUES (?, ?)",
-                (user_id, account_number)
-            )
-        except sqlite3.IntegrityError:
+            registrar_usuario(u, p)
+        except Exception:
+            # Si ya existe, ignorar
             pass
 
-    conn.commit()
-    conn.close()
 
-
-def registrar_usuario(username, password):
-    conn = sqlite3.connect(DB_FILE)
+def registrar_usuario(username: str, password: str) -> bool:
+    conn = conectar()
     c = conn.cursor()
+    # check exists
+    c.execute("SELECT id FROM usuarios WHERE username = ?", (username,))
+    if c.fetchone():
+        conn.close()
+        return False
+    dk, salt = security.hash_password(password)
     try:
-        c.execute(
-            "INSERT INTO usuarios (username, password, created_at) VALUES (?, ?, ?)",
-            (username, password, datetime.now().isoformat())
-        )
-        user_id = c.lastrowid
-        account_number = f"ES-{user_id:04d}-{username.upper()}"
-        c.execute(
-            "INSERT INTO cuentas (user_id, account_number) VALUES (?, ?)",
-            (user_id, account_number)
-        )
+        c.execute("INSERT INTO usuarios (username, pwd_hash, salt, creado) VALUES (?, ?, ?, ?)",
+                  (username, dk, salt, datetime.utcnow()))
         conn.commit()
         return True
-    except sqlite3.IntegrityError:
+    except Exception:
         return False
     finally:
         conn.close()
 
-
-def verificar_usuario(username, password):
-    conn = sqlite3.connect(DB_FILE)
+def verificar_usuario(username: str, password: str):
+    conn = conectar()
     c = conn.cursor()
-    c.execute("SELECT id, password FROM usuarios WHERE username = ?", (username,))
-    row = c.fetchone()
+    c.execute("SELECT pwd_hash, salt FROM usuarios WHERE username = ?", (username,))
+    r = c.fetchone()
     conn.close()
-    if row and row[1] == password:
-        return True, "OK"
-    elif row:
-        return False, "Credenciales incorrectas"
-    else:
+    if not r:
         return False, "Usuario no encontrado"
+    stored_dk, salt = r
+    ok = security.verify_password(password, stored_dk, salt)
+    if ok:
+        return True, ""
+    else:
+        return False, "Contraseña incorrecta"
 
-
-def registrar_transaccion(user, origen, destino, cantidad, nonce, mac, mac_valid):
-    conn = sqlite3.connect(DB_FILE)
+def registrar_transaccion(username: str, origen: str, destino: str, cantidad: float, nonce: str, mac: bytes, key_size: int) -> bool:
+    conn = conectar()
     c = conn.cursor()
-
-    c.execute("SELECT id FROM usuarios WHERE username = ?", (user,))
-    row = c.fetchone()
-    if not row:
+    c.execute("SELECT id FROM usuarios WHERE username = ?", (username,))
+    r = c.fetchone()
+    if not r:
         conn.close()
         return False
-    user_id = row[0]
-
-    c.execute("""
-        INSERT INTO transacciones (user_id, origen, destino, cantidad, nonce, mac, mac_valid, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, (user_id, origen, destino, cantidad, nonce, mac, int(mac_valid), datetime.now().isoformat()))
-
+    user_id = r[0]
+    # evitar replay: si nonce ya existe para ese usuario, rechazar
+    c.execute("SELECT id FROM transacciones WHERE user_id = ? AND nonce = ?", (user_id, nonce))
+    if c.fetchone():
+        conn.close()
+        return False
+    c.execute("INSERT INTO transacciones (user_id, origen, destino, cantidad, nonce, mac, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              (user_id, origen, destino, cantidad, nonce, mac, datetime.utcnow()))
     conn.commit()
     conn.close()
     return True
 
-
-def obtener_transacciones(username):
-    conn = sqlite3.connect(DB_FILE)
+def obtener_transacciones(username: str):
+    conn = conectar()
     c = conn.cursor()
     c.execute("""
         SELECT origen, destino, cantidad, timestamp
@@ -151,4 +128,8 @@ def obtener_transacciones(username):
     """, (username,))
     filas = c.fetchall()
     conn.close()
-    return filas
+    # format results as strings
+    res = []
+    for origen, destino, cantidad, ts in filas:
+        res.append((str(origen), str(destino), str(cantidad), str(ts)))
+    return res

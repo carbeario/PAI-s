@@ -1,8 +1,8 @@
 # tests/test_replay_attack.py
 import unittest
 import time
-from tests.utils.attack_logger import log_attack
-from tests.test_mac_validation import generar_hmac, SECRET_KEY
+from utils.attack_logger import log_attack
+from test_mac_validation import generar_hmac, SECRET_KEY
 
 _USED_NONCES = set()
 

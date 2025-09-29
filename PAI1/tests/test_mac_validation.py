@@ -7,7 +7,7 @@ import unittest
 import os
 import random
 import string
-from tests.utils.attack_logger import log_attack
+from utils.attack_logger import log_attack
 
 SECRET_KEY = os.environ.get("SECRET_KEY", "una_clave_secreta_fuerte_y_compartida").encode()
 

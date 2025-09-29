@@ -1,7 +1,7 @@
-import tkinter as tk
-from tkinter import messagebox, ttk
 import socket
 import threading
+import tkinter as tk
+from tkinter import ttk, messagebox
 
 HOST = "127.0.0.1"
 PORT = 3030
@@ -9,91 +9,142 @@ PORT = 3030
 class BancoClienteApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Banco Seguro")
-        self.geometry("750x550")
-        self.configure(bg="#f4f6f9")
 
-        # Conexión al servidor
-        self.client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.client.connect((HOST, PORT))
+        # Estilo visual (tema ttk)
+        style = ttk.Style()
+        style.theme_use("clam")
 
+        self.title("Banco Seguro · Cliente")
+        self.geometry("800x500")
+        self.resizable(False, False)
+
+        self.client = None
         self.current_user = None
 
-        # Frames
-        self.login_frame = self.crear_login_frame()
-        self.transacciones_frame = self.crear_transacciones_frame()
-        self.login_frame.pack(fill="both", expand=True)
+        # Conexión al servidor
+        self._connect_server()
 
-    # --------------------------- LOGIN ---------------------------
-    def crear_login_frame(self):
-        frame = tk.Frame(self, bg="#f4f6f9")
-        tk.Label(frame, text="💳 Bienvenido a Banco Seguro",
-                 font=("Helvetica", 20, "bold"), bg="#f4f6f9", fg="#2c3e50").pack(pady=40)
-        tk.Label(frame, text="Usuario", font=("Helvetica", 12), bg="#f4f6f9").pack(pady=5)
-        self.username_entry = tk.Entry(frame, font=("Helvetica", 12))
-        self.username_entry.pack(pady=5)
-        tk.Label(frame, text="Contraseña", font=("Helvetica", 12), bg="#f4f6f9").pack(pady=5)
-        self.password_entry = tk.Entry(frame, show="*", font=("Helvetica", 12))
-        self.password_entry.pack(pady=5)
+        # Notebook (pestañas)
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
 
-        # Botones con threading para no bloquear GUI
-        tk.Button(frame, text="Iniciar Sesión", font=("Helvetica", 12, "bold"),
-                  bg="#3498db", fg="white", relief="flat", padx=10, pady=5,
-                  command=lambda: threading.Thread(target=self.login, daemon=True).start()).pack(pady=20)
-        tk.Button(frame, text="Registrarse", font=("Helvetica", 12, "bold"),
-                  bg="#2ecc71", fg="white", relief="flat", padx=10, pady=5,
-                  command=lambda: threading.Thread(target=self.registro, daemon=True).start()).pack()
-        return frame
+        # Crear pestañas
+        self._build_login_tab()
+        self._build_register_tab()
+        self._build_transactions_tab()
 
-    # --------------------------- TRANSACCIONES ---------------------------
-    def crear_transacciones_frame(self):
-        frame = tk.Frame(self, bg="#f4f6f9")
-        tk.Label(frame, text="📑 Tus Transacciones",
-                 font=("Helvetica", 18, "bold"), bg="#f4f6f9", fg="#2c3e50").pack(pady=20)
+        # Iniciar en login
+        self.notebook.select(self.login_tab)
 
-        # Tabla
-        cols = ("Origen", "Destino", "Cantidad", "Fecha")
-        self.tree = ttk.Treeview(frame, columns=cols, show="headings", height=10)
-        for col in cols:
-            self.tree.heading(col, text=col)
-            self.tree.column(col, width=150, anchor="center")
-        self.tree.pack(pady=10, fill="both", expand=True, side="left")
+    # ------------------- Pestaña: Login -------------------
+    def _build_login_tab(self):
+        self.login_tab = ttk.Frame(self.notebook)
+        self.notebook.add(self.login_tab, text="Iniciar sesión")
 
-        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscroll=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
+        frame = ttk.Frame(self.login_tab, padding=20)
+        frame.pack(expand=True)
 
-        # Formulario de transacción
-        form_frame = tk.Frame(frame, bg="#f4f6f9")
-        form_frame.pack(pady=20)
-        tk.Label(form_frame, text="Origen:", font=("Helvetica", 12), bg="#f4f6f9").grid(row=0, column=0, padx=5, pady=5)
-        self.origen_entry = tk.Entry(form_frame, font=("Helvetica", 12))
-        self.origen_entry.grid(row=0, column=1, padx=5, pady=5)
-        tk.Label(form_frame, text="Destino:", font=("Helvetica", 12), bg="#f4f6f9").grid(row=0, column=2, padx=5, pady=5)
-        self.destino_entry = tk.Entry(form_frame, font=("Helvetica", 12))
-        self.destino_entry.grid(row=0, column=3, padx=5, pady=5)
-        tk.Label(form_frame, text="Cantidad:", font=("Helvetica", 12), bg="#f4f6f9").grid(row=0, column=4, padx=5, pady=5)
-        self.cantidad_entry = tk.Entry(form_frame, font=("Helvetica", 12))
-        self.cantidad_entry.grid(row=0, column=5, padx=5, pady=5)
+        ttk.Label(frame, text="Usuario:").grid(row=0, column=0, sticky="w", pady=5)
+        self.username_entry = ttk.Entry(frame, width=30)
+        self.username_entry.grid(row=0, column=1, pady=5)
 
-        # Botones de transacción con threading
-        tk.Button(frame, text="➕ Nueva Transacción", font=("Helvetica", 12, "bold"),
-                  bg="#e67e22", fg="white", relief="flat", padx=10, pady=5,
-                  command=lambda: threading.Thread(target=self.enviar_transaccion, daemon=True).start()).pack(pady=10)
-        tk.Button(frame, text="Cerrar Sesión", font=("Helvetica", 12, "bold"),
-                  bg="#c0392b", fg="white", relief="flat", padx=10, pady=5,
-                  command=self.logout).pack(pady=5)
-        return frame
+        ttk.Label(frame, text="Contraseña:").grid(row=1, column=0, sticky="w", pady=5)
+        self.password_entry = ttk.Entry(frame, show="*", width=30)
+        self.password_entry.grid(row=1, column=1, pady=5)
 
-    # --------------------------- FUNCIONES ---------------------------
-    def show_frame(self, frame):
-        for f in (self.login_frame, self.transacciones_frame):
-            f.pack_forget()  # Oculta todos los frames
+        btn_login = ttk.Button(
+            frame, text="Entrar",
+            command=lambda: threading.Thread(target=self.login, daemon=True).start()
+        )
+        btn_login.grid(row=2, column=0, columnspan=2, pady=15)
+
+    # ------------------- Pestaña: Registro -------------------
+    def _build_register_tab(self):
+        self.register_tab = ttk.Frame(self.notebook)
+        self.notebook.add(self.register_tab, text="Registro")
+
+        frame = ttk.Frame(self.register_tab, padding=20)
+        frame.pack(expand=True)
+
+        ttk.Label(frame, text="Nuevo usuario:").grid(row=0, column=0, sticky="w", pady=5)
+        self.reg_user_entry = ttk.Entry(frame, width=30)
+        self.reg_user_entry.grid(row=0, column=1, pady=5)
+
+        ttk.Label(frame, text="Contraseña:").grid(row=1, column=0, sticky="w", pady=5)
+        self.reg_pwd_entry = ttk.Entry(frame, show="*", width=30)
+        self.reg_pwd_entry.grid(row=1, column=1, pady=5)
+
+        btn_reg = ttk.Button(
+            frame, text="Crear cuenta",
+            command=lambda: threading.Thread(target=self.registro, daemon=True).start()
+        )
+        btn_reg.grid(row=2, column=0, columnspan=2, pady=15)
+
+    # ------------------- Pestaña: Transacciones -------------------
+    def _build_transactions_tab(self):
+        self.trans_tab = ttk.Frame(self.notebook)
+        self.notebook.add(self.trans_tab, text="Transacciones")
+
+        frame = ttk.Frame(self.trans_tab, padding=15)
         frame.pack(fill="both", expand=True)
 
+        # Formulario superior
+        form_frame = ttk.Frame(frame)
+        form_frame.pack(pady=5)
+
+        ttk.Label(form_frame, text="Origen:").grid(row=0, column=0, padx=5, pady=5)
+        self.origen_entry = ttk.Entry(form_frame, width=20)
+        self.origen_entry.grid(row=0, column=1, padx=5, pady=5)
+
+        ttk.Label(form_frame, text="Destino:").grid(row=0, column=2, padx=5, pady=5)
+        self.destino_entry = ttk.Entry(form_frame, width=20)
+        self.destino_entry.grid(row=0, column=3, padx=5, pady=5)
+
+        ttk.Label(form_frame, text="Cantidad:").grid(row=0, column=4, padx=5, pady=5)
+        self.cantidad_entry = ttk.Entry(form_frame, width=10)
+        self.cantidad_entry.grid(row=0, column=5, padx=5, pady=5)
+
+        # Botones de acción
+        btn_frame = ttk.Frame(frame)
+        btn_frame.pack(pady=10)
+
+        btn_send = ttk.Button(
+            btn_frame, text="Enviar",
+            command=lambda: threading.Thread(target=self.enviar_transaccion, daemon=True).start()
+        )
+        btn_send.grid(row=0, column=0, padx=10)
+
+        btn_refresh = ttk.Button(
+            btn_frame, text="Actualizar",
+            command=lambda: threading.Thread(target=self.ver_transacciones, daemon=True).start()
+        )
+        btn_refresh.grid(row=0, column=1, padx=10)
+
+        # Tabla
+        table_frame = ttk.Frame(frame)
+        table_frame.pack(fill="both", expand=True, pady=10)
+
+        cols = ("Origen", "Destino", "Cantidad", "Fecha")
+        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", height=15)
+        for col in cols:
+            self.tree.heading(col, text=col)
+            self.tree.column(col, anchor="center", width=150)
+
+        self.tree.pack(fill="both", expand=True)
+
+    # ------------------- Conexión -------------------
+    def _connect_server(self):
+        try:
+            self.client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.client.connect((HOST, PORT))
+        except Exception as e:
+            messagebox.showerror("Error", f"No se pudo conectar con el servidor: {e}")
+
+    # ------------------- Acciones -------------------
     def login(self):
         try:
-            user, pwd = self.username_entry.get().strip(), self.password_entry.get().strip()
+            user = self.username_entry.get().strip()
+            pwd = self.password_entry.get().strip()
             if not user or not pwd:
                 messagebox.showerror("Error", "Usuario y contraseña requeridos")
                 return
@@ -101,7 +152,7 @@ class BancoClienteApp(tk.Tk):
             response = self.client.recv(1024).decode("utf-8")
             if response.startswith("OK"):
                 self.current_user = user
-                self.show_frame(self.transacciones_frame)
+                self.notebook.select(self.trans_tab)
                 self.ver_transacciones()
             else:
                 messagebox.showerror("Error", response)
@@ -110,7 +161,8 @@ class BancoClienteApp(tk.Tk):
 
     def registro(self):
         try:
-            user, pwd = self.username_entry.get().strip(), self.password_entry.get().strip()
+            user = self.reg_user_entry.get().strip()
+            pwd = self.reg_pwd_entry.get().strip()
             if not user or not pwd:
                 messagebox.showerror("Error", "Usuario y contraseña requeridos")
                 return
@@ -118,7 +170,7 @@ class BancoClienteApp(tk.Tk):
             response = self.client.recv(1024).decode("utf-8")
             if response.startswith("OK"):
                 self.current_user = user
-                self.show_frame(self.transacciones_frame)
+                self.notebook.select(self.trans_tab)
                 self.ver_transacciones()
             else:
                 messagebox.showerror("Error", response)
@@ -126,9 +178,6 @@ class BancoClienteApp(tk.Tk):
             messagebox.showerror("Error", f"Fallo de conexión: {e}")
 
     def ver_transacciones(self):
-        """Carga las transacciones del usuario actual de forma segura."""
-        if not self.current_user:
-            return
         try:
             self.client.sendall("VER_TRANSACCIONES".encode("utf-8"))
             data = self.client.recv(8192).decode("utf-8")
@@ -137,10 +186,8 @@ class BancoClienteApp(tk.Tk):
             if data.strip():
                 for linea in data.strip().split("\n"):
                     partes = linea.split("|")
-                    if len(partes) != 4:
-                        continue  # evita crashes si hay datos mal formateados
-                    origen, destino, cantidad, fecha = partes
-                    self.tree.insert("", "end", values=(origen, destino, cantidad, fecha))
+                    if len(partes) == 4:
+                        self.tree.insert("", "end", values=partes)
         except Exception as e:
             messagebox.showerror("Error", f"No se pudieron cargar transacciones: {e}")
 
@@ -160,9 +207,8 @@ class BancoClienteApp(tk.Tk):
             self.client.sendall(f"TRANSACCION {origen} {destino} {cantidad}".encode("utf-8"))
             response = self.client.recv(1024).decode("utf-8")
             if response.startswith("OK"):
-                messagebox.showinfo("Éxito", "Transacción registrada")
-                self.ver_transacciones()  # refresco inmediato
-                self.origen_entry.delete(0, tk.END)
+                messagebox.showinfo("Éxito", "Transacción realizada")
+                self.ver_transacciones()
                 self.destino_entry.delete(0, tk.END)
                 self.cantidad_entry.delete(0, tk.END)
             else:
@@ -170,9 +216,6 @@ class BancoClienteApp(tk.Tk):
         except Exception as e:
             messagebox.showerror("Error", f"Fallo de conexión: {e}")
 
-    def logout(self):
-        self.current_user = None
-        self.show_frame(self.login_frame)
 
 if __name__ == "__main__":
     app = BancoClienteApp()

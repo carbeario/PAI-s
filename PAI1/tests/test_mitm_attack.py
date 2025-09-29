@@ -1,7 +1,7 @@
 # tests/test_mitm_attack.py
 import unittest
-from tests.utils.attack_logger import log_attack
-from tests.test_mac_validation import generar_hmac, SECRET_KEY
+from utils.attack_logger import log_attack
+from test_mac_validation import generar_hmac, SECRET_KEY
 
 def build_payload(message: str, session_id: str, nonce: str) -> bytes:
     return f"{session_id}|{nonce}|{message}".encode("utf-8")

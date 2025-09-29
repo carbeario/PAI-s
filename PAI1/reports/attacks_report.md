@@ -9,7 +9,7 @@
 ## Detalle por tipo de ataque
 
 ### ✅ test_mac_validation / forged_hmac_attempt
-HMAC falsificado intentado: 391f80e736e6b7efacc8eee459221852376e56d2c746473aee8ebd5f6afab382
+HMAC falsificado intentado: f25db0f3ffeab8f3cf6769f8189bad91e0530d184142cafed3121399c0241f63
 
 No se detectaron alteraciones. **La seguridad se mantiene**.
 
