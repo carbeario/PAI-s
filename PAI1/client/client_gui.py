@@ -31,7 +31,6 @@ class BancoClienteApp(tk.Tk):
         # Crear pestañas
         self._build_login_tab()
         self._build_register_tab()
-        self._build_transactions_tab()
 
         # Iniciar en login
         self.notebook.select(self.login_tab)
@@ -120,6 +119,13 @@ class BancoClienteApp(tk.Tk):
         )
         btn_refresh.grid(row=0, column=1, padx=10)
 
+        # 🚪 Botón de cerrar sesión
+        btn_logout = ttk.Button(
+            btn_frame, text="Cerrar sesión",
+            command=self.logout
+        )
+        btn_logout.grid(row=0, column=2, padx=10)
+
         # Tabla
         table_frame = ttk.Frame(frame)
         table_frame.pack(fill="both", expand=True, pady=10)
@@ -148,10 +154,18 @@ class BancoClienteApp(tk.Tk):
             if not user or not pwd:
                 messagebox.showerror("Error", "Usuario y contraseña requeridos")
                 return
+
             self.client.sendall(f"LOGIN {user} {pwd}".encode("utf-8"))
             response = self.client.recv(1024).decode("utf-8")
+
             if response.startswith("OK"):
                 self.current_user = user
+
+                if not hasattr(self, "trans_tab"):
+                    self._build_transactions_tab()
+
+                self.notebook.tab(self.login_tab, state="disabled")
+                self.notebook.tab(self.register_tab, state="disabled")
                 self.notebook.select(self.trans_tab)
                 self.ver_transacciones()
             else:
@@ -166,16 +180,46 @@ class BancoClienteApp(tk.Tk):
             if not user or not pwd:
                 messagebox.showerror("Error", "Usuario y contraseña requeridos")
                 return
+
             self.client.sendall(f"REGISTRO {user} {pwd}".encode("utf-8"))
             response = self.client.recv(1024).decode("utf-8")
+
             if response.startswith("OK"):
                 self.current_user = user
+
+                if not hasattr(self, "trans_tab"):
+                    self._build_transactions_tab()
+
+                self.notebook.tab(self.login_tab, state="disabled")
+                self.notebook.tab(self.register_tab, state="disabled")
                 self.notebook.select(self.trans_tab)
                 self.ver_transacciones()
             else:
                 messagebox.showerror("Error", response)
         except Exception as e:
             messagebox.showerror("Error", f"Fallo de conexión: {e}")
+
+    def logout(self):
+        """🚪 Cierra sesión y vuelve a la pantalla inicial"""
+        self.current_user = None
+
+        # Limpiar entradas
+        self.username_entry.delete(0, tk.END)
+        self.password_entry.delete(0, tk.END)
+        self.reg_user_entry.delete(0, tk.END)
+        self.reg_pwd_entry.delete(0, tk.END)
+
+        # Eliminar pestaña de transacciones si existe
+        if hasattr(self, "trans_tab"):
+            self.notebook.forget(self.trans_tab)
+            del self.trans_tab
+
+        # Rehabilitar login y registro
+        self.notebook.tab(self.login_tab, state="normal")
+        self.notebook.tab(self.register_tab, state="normal")
+
+        # Volver a login
+        self.notebook.select(self.login_tab)
 
     def ver_transacciones(self):
         try:
@@ -215,7 +259,6 @@ class BancoClienteApp(tk.Tk):
                 messagebox.showerror("Error", response)
         except Exception as e:
             messagebox.showerror("Error", f"Fallo de conexión: {e}")
-
 
 if __name__ == "__main__":
     app = BancoClienteApp()
