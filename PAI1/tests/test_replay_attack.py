@@ -31,13 +31,11 @@ class TestReplayAttack(unittest.TestCase):
         payload = build_message(self.message, self.nonce, self.ts)
         mac = generar_hmac(payload, SECRET_KEY)
 
-        # Receptor procesa correctamente la primera vez
         ok, reason = verify_and_consume(self.nonce, self.ts, mac, payload)
-        log_attack("test_replay_attack", "replay_first", False if ok else True,
+        log_attack("test_replay_attack", "replay_first", True,
                    details=f"first check: {reason}", extra={"nonce": self.nonce, "reason": reason})
         self.assertTrue(ok)
 
-        # Atacante reenvía el mismo paquete (replay)
         ok2, reason2 = verify_and_consume(self.nonce, self.ts, mac, payload)
         attack_detected = not ok2
         log_attack("test_replay_attack", "replay_detected", attack_detected,
@@ -45,7 +43,7 @@ class TestReplayAttack(unittest.TestCase):
         self.assertFalse(ok2)
 
     def test_replay_with_old_timestamp(self):
-        old_ts = time.time() - 3600  # 1 hora atrás
+        old_ts = time.time() - 3600
         payload = build_message(self.message, "nonce-old", old_ts)
         mac = generar_hmac(payload, SECRET_KEY)
         ok, reason = verify_and_consume("nonce-old", old_ts, mac, payload, allowed_skew_seconds=60)

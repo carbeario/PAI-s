@@ -1,41 +1,69 @@
 # tests/run_tests.py
-
+#!/usr/bin/env python3
+# run_tests.py
+"""
+Script unificado para:
+  - limpiar el JSONL de ataques,
+  - ejecutar los tests (unittest discover) con PYTHONPATH al root,
+  - generar el informe llamando a scripts/summarize_attacks.py.
+Uso: ./run_tests.py
+Opciones:
+  - exportar ATTACK_LOG_FILE para cambiar la ruta del log (por defecto tests/attacks.log)
+"""
 import os
 import sys
-import unittest
 import subprocess
 from pathlib import Path
 
-LOG_FILE = Path("tests/attacks.log")
+ROOT = Path(__file__).resolve().parents[1]
+os.chdir(ROOT)
+
+LOG_FILE = Path(os.environ.get("ATTACK_LOG_FILE", "tests/attacks.log"))
+PYTHON = sys.executable
 
 def limpiar_logs():
-    """Elimina el contenido del log antes de ejecutar los tests."""
+    """Elimina el fichero de log de ataques (JSONL) si existe."""
     if LOG_FILE.exists():
-        LOG_FILE.unlink()
-        print(f"[INFO] Log limpiado: {LOG_FILE}")
+        try:
+            LOG_FILE.unlink()
+            print(f"[INFO] Log limpiado: {LOG_FILE}")
+        except Exception as e:
+            print(f"[WARN] No se pudo eliminar {LOG_FILE}: {e}")
     else:
-        print(f"[INFO] No existía log, nada que limpiar.")
+        print(f"[INFO] No existía log ({LOG_FILE}), nada que limpiar.")
 
 def ejecutar_tests():
-    """Ejecuta los tests de unittest en la carpeta tests/."""
-    print("[INFO] Ejecutando tests...")
-    suite = unittest.defaultTestLoader.discover("tests", pattern="test_*.py")
-    runner = unittest.TextTestRunner(verbosity=2)
-    result = runner.run(suite)
-    return result.wasSuccessful()
+    """Ejecuta unittest discover sobre tests/ y devuelve el returncode."""
+    env = os.environ.copy()
+    # Aseguramos que el paquete del proyecto esté en PYTHONPATH
+    env["PYTHONPATH"] = str(ROOT)
+    cmd = [PYTHON, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]
+    print(f"[INFO] Ejecutando tests: {' '.join(cmd)}")
+    r = subprocess.run(cmd, env=env)
+    return r.returncode
 
 def generar_resumen():
-    """Ejecuta el script de resumen tras los tests."""
-    print("[INFO] Generando resumen de ataques...")
-    subprocess.run([sys.executable, "scripts/summarize_attacks.py", str(LOG_FILE)])
+    """Llama al script de resumen pasándole la ruta del log."""
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    log_arg = str(LOG_FILE)
+    cmd = [PYTHON, "scripts/summarize_attacks.py", log_arg]
+    print(f"[INFO] Generando resumen: {' '.join(cmd)}")
+    r = subprocess.run(cmd, env=env)
+    return r.returncode
 
 def main():
     limpiar_logs()
-    success = ejecutar_tests()
-    generar_resumen()
+    rc_tests = ejecutar_tests()
+    rc_report = generar_resumen()
 
-    if not success:
-        sys.exit(1)
+    if rc_tests != 0:
+        print(f"[ERROR] Tests fallaron (exit {rc_tests}). Revisa la salida anterior.")
+        sys.exit(rc_tests)
+    if rc_report != 0:
+        print(f"[ERROR] Generación de informe falló (exit {rc_report}).")
+        sys.exit(rc_report)
+    print("[OK] Tests e informe finalizados correctamente.")
 
 if __name__ == "__main__":
     main()
