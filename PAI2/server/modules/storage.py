@@ -1,0 +1,76 @@
+import sqlite3
+from pathlib import Path
+from .utils import current_timestamp
+
+# --- Crear carpeta data si no existe ---
+ROOT_DIR = Path(__file__).parent.parent.resolve()
+DB_DIR = ROOT_DIR / "data"
+DB_DIR.mkdir(parents=True, exist_ok=True)
+
+DB_USERS = DB_DIR / "users.sqlite"
+DB_MESSAGES = DB_DIR / "messages.sqlite"
+
+def init_db():
+    """Crea tablas si no existen"""
+    # Usuarios
+    conn = sqlite3.connect(DB_USERS)
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE,
+            password_hash TEXT,
+            salt TEXT,
+            failed_attempts INTEGER DEFAULT 0,
+            lock_until REAL DEFAULT 0
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+    # Mensajes
+    conn = sqlite3.connect(DB_MESSAGES)
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user TEXT,
+            text TEXT,
+            timestamp TEXT,
+            count INTEGER DEFAULT 1
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+def add_user(username: str, password_hash: str, salt: str):
+    conn = sqlite3.connect(DB_USERS)
+    c = conn.cursor()
+    c.execute("INSERT INTO users (username, password_hash, salt) VALUES (?, ?, ?)",
+              (username, password_hash, salt))
+    conn.commit()
+    conn.close()
+
+def get_user(username: str):
+    conn = sqlite3.connect(DB_USERS)
+    c = conn.cursor()
+    c.execute("SELECT * FROM users WHERE username=?", (username,))
+    user = c.fetchone()
+    conn.close()
+    return user
+
+def update_failed_attempts(username: str, attempts: int, lock_until: float):
+    conn = sqlite3.connect(DB_USERS)
+    c = conn.cursor()
+    c.execute("UPDATE users SET failed_attempts=?, lock_until=? WHERE username=?",
+              (attempts, lock_until, username))
+    conn.commit()
+    conn.close()
+
+def add_message(username: str, text: str, timestamp: str):
+    conn = sqlite3.connect(DB_MESSAGES)
+    c = conn.cursor()
+    c.execute("INSERT INTO messages (user, text, timestamp) VALUES (?, ?, ?)",
+              (username, text, timestamp))
+    conn.commit()
+    conn.close()
