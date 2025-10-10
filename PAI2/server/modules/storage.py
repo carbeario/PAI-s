@@ -1,6 +1,5 @@
 import sqlite3
 from pathlib import Path
-from .utils import current_timestamp
 
 # --- Crear carpeta data si no existe ---
 ROOT_DIR = Path(__file__).parent.parent.resolve()
@@ -9,18 +8,19 @@ DB_DIR.mkdir(parents=True, exist_ok=True)
 
 DB_USERS = DB_DIR / "users.sqlite"
 DB_MESSAGES = DB_DIR / "messages.sqlite"
+DB_TIMEOUT = 10 # segundos
 
 def init_db():
     """Crea tablas si no existen"""
     # Usuarios
-    conn = sqlite3.connect(DB_USERS)
+    conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE,
-            password_hash TEXT,
-            salt TEXT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
             failed_attempts INTEGER DEFAULT 0,
             lock_until REAL DEFAULT 0
         )
@@ -29,22 +29,21 @@ def init_db():
     conn.close()
 
     # Mensajes
-    conn = sqlite3.connect(DB_MESSAGES)
+    conn = sqlite3.connect(DB_MESSAGES, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user TEXT,
-            text TEXT,
-            timestamp TEXT,
-            count INTEGER DEFAULT 1
+            user TEXT NOT NULL,
+            text TEXT NOT NULL,
+            timestamp TEXT NOT NULL
         )
     ''')
     conn.commit()
     conn.close()
 
 def add_user(username: str, password_hash: str, salt: str):
-    conn = sqlite3.connect(DB_USERS)
+    conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute("INSERT INTO users (username, password_hash, salt) VALUES (?, ?, ?)",
               (username, password_hash, salt))
@@ -52,7 +51,9 @@ def add_user(username: str, password_hash: str, salt: str):
     conn.close()
 
 def get_user(username: str):
-    conn = sqlite3.connect(DB_USERS)
+    conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
+    # Devolver filas como objetos que permiten acceso por nombre de columna
+    conn.row_factory = sqlite3.Row
     c = conn.cursor()
     c.execute("SELECT * FROM users WHERE username=?", (username,))
     user = c.fetchone()
@@ -60,7 +61,7 @@ def get_user(username: str):
     return user
 
 def update_failed_attempts(username: str, attempts: int, lock_until: float):
-    conn = sqlite3.connect(DB_USERS)
+    conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute("UPDATE users SET failed_attempts=?, lock_until=? WHERE username=?",
               (attempts, lock_until, username))
@@ -68,7 +69,7 @@ def update_failed_attempts(username: str, attempts: int, lock_until: float):
     conn.close()
 
 def add_message(username: str, text: str, timestamp: str):
-    conn = sqlite3.connect(DB_MESSAGES)
+    conn = sqlite3.connect(DB_MESSAGES, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute("INSERT INTO messages (user, text, timestamp) VALUES (?, ?, ?)",
               (username, text, timestamp))

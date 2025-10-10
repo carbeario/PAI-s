@@ -1,86 +1,168 @@
 import tkinter as tk
 from tkinter import messagebox
-from modules import client_utils
+from client.modules import client_utils
 
 class SSLClientGUI:
     def __init__(self, master):
         self.master = master
-        master.title("PAI2 - Cliente SSL Road Warrior")
-        master.geometry("400x400")
+        master.title("PAI2 - Cliente SSL")
+        master.geometry("450x450")
+        
+        self.conn = None
+        self.logged_in = False
 
-        # Conexión SSL
+        # --- Frames para organizar la GUI ---
+        connection_frame = tk.Frame(master, padx=10, pady=10)
+        connection_frame.pack(fill="x")
+        
+        auth_frame = tk.LabelFrame(master, text="Autenticación", padx=10, pady=10)
+        auth_frame.pack(fill="x", padx=10, pady=5)
+        
+        message_frame = tk.LabelFrame(master, text="Mensajería", padx=10, pady=10)
+        message_frame.pack(fill="x", padx=10, pady=5)
+        
+        log_frame = tk.LabelFrame(master, text="Log de comunicación", padx=10, pady=10)
+        log_frame.pack(fill="both", expand=True, padx=10, pady=5)
+        
+        # --- Conexión ---
+        self.connect_button = tk.Button(connection_frame, text="Conectar al Servidor", command=self.connect_to_server)
+        self.connect_button.pack()
+        self.connection_status = tk.Label(connection_frame, text="Estado: Desconectado", fg="red")
+        self.connection_status.pack()
+
+        # --- Autenticación ---
+        tk.Label(auth_frame, text="Usuario:").grid(row=0, column=0, sticky="w")
+        self.username_entry = tk.Entry(auth_frame, width=30)
+        self.username_entry.grid(row=0, column=1, pady=2)
+
+        tk.Label(auth_frame, text="Contraseña:").grid(row=1, column=0, sticky="w")
+        self.password_entry = tk.Entry(auth_frame, show="*", width=30)
+        self.password_entry.grid(row=1, column=1, pady=2)
+        
+        self.register_button = tk.Button(auth_frame, text="Registrar", command=lambda: self.authenticate("REGISTER"), state=tk.DISABLED)
+        self.register_button.grid(row=2, column=0, pady=10)
+        
+        self.login_button = tk.Button(auth_frame, text="Login", command=lambda: self.authenticate("LOGIN"), state=tk.DISABLED)
+        self.login_button.grid(row=2, column=1, pady=10)
+
+        # --- Mensajes ---
+        tk.Label(message_frame, text="Mensaje (máx 144 chars):").pack(anchor="w")
+        self.message_entry = tk.Entry(message_frame, width=50)
+        self.message_entry.pack(fill="x", pady=2)
+        self.send_button = tk.Button(message_frame, text="Enviar Mensaje", command=self.send_message)
+        self.send_button.pack(pady=5)
+
+        # --- Log ---
+        self.log_text = tk.Text(log_frame, height=10, state=tk.DISABLED)
+        self.log_text.pack(fill="both", expand=True)
+
+        self.update_gui_state()
+        master.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+    def connect_to_server(self):
         try:
             self.conn = client_utils.connect_ssl()
+            self.connection_status.config(text="Estado: Conectado", fg="green")
+            self.connect_button.config(state=tk.DISABLED)
+            self.logged_in = False
+            self.update_gui_state()
+            self.log_event("Conectado al servidor con éxito.", "INFO")
         except Exception as e:
-            messagebox.showerror("Error", f"No se pudo conectar al servidor:\n{e}")
-            master.destroy()
-            return
+            messagebox.showerror("Error de Conexión", f"No se pudo conectar al servidor:\n{e}")
+            self.log_event(f"Fallo de conexión: {e}", "ERROR")
 
-        # Labels y entradas
-        tk.Label(master, text="Usuario:").pack()
-        self.username_entry = tk.Entry(master)
-        self.username_entry.pack()
-
-        tk.Label(master, text="Contraseña:").pack()
-        self.password_entry = tk.Entry(master, show="*")
-        self.password_entry.pack()
-
-        # Registro / Login
-        self.choice_var = tk.StringVar(value="2")
-        tk.Radiobutton(master, text="Registro", variable=self.choice_var, value="1").pack()
-        tk.Radiobutton(master, text="Login", variable=self.choice_var, value="2").pack()
-
-        tk.Button(master, text="Enviar", command=self.authenticate).pack(pady=10)
-
-        # Mensajes
-        tk.Label(master, text="Mensaje (máx 144 chars):").pack()
-        self.message_entry = tk.Entry(master, width=50)
-        self.message_entry.pack()
-        tk.Button(master, text="Enviar mensaje", command=self.send_message).pack(pady=10)
-
-        # Log
-        self.log_text = tk.Text(master, height=10)
-        self.log_text.pack()
-
-    def authenticate(self):
-        choice = self.choice_var.get()
+    def authenticate(self, action: str):
         username = self.username_entry.get().strip()
         password = self.password_entry.get().strip()
         if not username or not password:
-            messagebox.showwarning("Advertencia", "Usuario y contraseña obligatorios")
+            messagebox.showwarning("Datos incompletos", "El usuario y la contraseña no pueden estar vacíos.")
             return
 
-        try:
-            self.conn.recv(1024)  # bienvenida
-            self.conn.sendall((choice + "\n").encode('utf-8'))
-            self.conn.recv(1024)  # "Usuario: "
-            self.conn.sendall((username + "\n").encode('utf-8'))
-            self.conn.recv(1024)  # "Contraseña: "
-            self.conn.sendall((password + "\n").encode('utf-8'))
-            response = self.conn.recv(1024).decode('utf-8')
-            self.log(response)
-            if "fallido" in response.lower() or "ya existe" in response.lower():
-                messagebox.showerror("Error", response)
-        except Exception as e:
-            messagebox.showerror("Error", f"Error en autenticación:\n{e}")
+        command = f"{action} {username}|{password}"
+        response = self.send_command(command)
+        
+        if response:
+            self.log_event(f"Respuesta del servidor: {response}", "SERVER")
+            if response.startswith("OK"):
+                messagebox.showinfo("Éxito", response)
+                if action == "LOGIN":
+                    self.logged_in = True
+                    self.username_entry.config(state=tk.DISABLED)
+                    self.password_entry.config(state=tk.DISABLED)
+            else:
+                messagebox.showerror("Error de Autenticación", response)
+                self.logged_in = False
+        
+        self.update_gui_state()
 
     def send_message(self):
         text = self.message_entry.get().strip()[:144]
         if not text:
-            messagebox.showwarning("Advertencia", "Mensaje vacío")
+            messagebox.showwarning("Mensaje vacío", "No se puede enviar un mensaje vacío.")
             return
-        try:
-            self.conn.recv(1024)  # prompt de enviar mensaje
-            self.conn.sendall((text + "\n").encode('utf-8'))
-            response = self.conn.recv(1024).decode('utf-8')
-            self.log(response)
-            self.message_entry.delete(0, tk.END)
-        except Exception as e:
-            messagebox.showerror("Error", f"No se pudo enviar mensaje:\n{e}")
+            
+        command = f"MSG {text}"
+        response = self.send_command(command)
+        
+        if response:
+            self.log_event(f"Respuesta del servidor: {response}", "SERVER")
+            if response.startswith("OK"):
+                self.message_entry.delete(0, tk.END)
+            else:
+                messagebox.showerror("Error de Envío", response)
 
-    def log(self, text):
-        self.log_text.insert(tk.END, f"{text}\n")
+    def send_command(self, command: str) -> str:
+        if not self.conn:
+            messagebox.showerror("Sin conexión", "No estás conectado al servidor.")
+            return ""
+        try:
+            self.log_event(f"Enviando: {command.split(' ')[0]} ...", "CLIENT")
+            self.conn.sendall(command.encode('utf-8'))
+            response = self.conn.recv(4096).decode('utf-8')
+            return response
+        except (ConnectionResetError, BrokenPipeError) as e:
+            self.log_event(f"Conexión perdida con el servidor: {e}", "ERROR")
+            messagebox.showerror("Conexión Perdida", "Se ha perdido la conexión con el servidor.")
+            self.conn = None
+            self.logged_in = False
+            self.update_gui_state()
+            return ""
+        except Exception as e:
+            self.log_event(f"Error de comunicación: {e}", "ERROR")
+            messagebox.showerror("Error", f"Ha ocurrido un error:\n{e}")
+            return ""
+
+    def log_event(self, text, source):
+        self.log_text.config(state=tk.NORMAL)
+        self.log_text.insert(tk.END, f"[{source}] {text}\n")
         self.log_text.see(tk.END)
+        self.log_text.config(state=tk.DISABLED)
+        
+    def update_gui_state(self):
+        is_connected = self.conn is not None
+        
+        self.register_button.config(state=tk.NORMAL if is_connected and not self.logged_in else tk.DISABLED)
+        self.login_button.config(state=tk.NORMAL if is_connected and not self.logged_in else tk.DISABLED)
+        
+        self.message_entry.config(state=tk.NORMAL if self.logged_in else tk.DISABLED)
+        self.send_button.config(state=tk.NORMAL if self.logged_in else tk.DISABLED)
+        
+        if not is_connected:
+            self.connection_status.config(text="Estado: Desconectado", fg="red")
+            self.connect_button.config(state=tk.NORMAL)
+            self.username_entry.config(state=tk.NORMAL)
+            self.password_entry.config(state=tk.NORMAL)
+            self.username_entry.delete(0, tk.END)
+            self.password_entry.delete(0, tk.END)
+
+    def on_closing(self):
+        if self.conn:
+            try:
+                self.conn.shutdown(socket.SHUT_RDWR)
+                self.conn.close()
+            except Exception:
+                pass
+        self.master.destroy()
 
 if __name__ == "__main__":
     root = tk.Tk()
