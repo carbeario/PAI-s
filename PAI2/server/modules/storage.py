@@ -1,8 +1,11 @@
+# storage.py
 import sqlite3
 from pathlib import Path
+# --- NUEVA IMPORTACIÓN ---
+from .utils import hash_password, generate_salt
 
 # --- Crear carpeta data si no existe ---
-ROOT_DIR = Path(__file__).parent.parent.parent.resolve()
+ROOT_DIR = Path(__file__).parent.parent.resolve()
 DB_DIR = ROOT_DIR / "data"
 DB_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -11,11 +14,10 @@ DB_MESSAGES = DB_DIR / "messages.sqlite"
 DB_TIMEOUT = 10 # segundos
 
 def init_db():
-    """Crea tablas si no existen."""
+    """Crea tablas si no existen y añade usuarios iniciales."""
     # Usuarios
     conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
     c = conn.cursor()
-    # AÑADIDO: message_count para registrar el número de mensajes enviados
     c.execute('''
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -23,14 +25,31 @@ def init_db():
             password_hash TEXT NOT NULL,
             salt TEXT NOT NULL,
             failed_attempts INTEGER DEFAULT 0,
-            lock_until REAL DEFAULT 0,
-            message_count INTEGER DEFAULT 0
+            lock_until REAL DEFAULT 0
         )
     ''')
+    
+    # --- NUEVO BLOQUE: Añadir usuarios preexistentes ---
+    c.execute("SELECT COUNT(id) FROM users")
+    if c.fetchone()[0] == 0:
+        print("Base de datos de usuarios vacía. Creando usuarios iniciales...")
+        initial_users = [
+            ("admin", "AdminPass123!"),
+            ("employee1", "EmpPass123"),
+            ("employee2", "EmpPass456")
+        ]
+        for user, pw in initial_users:
+            salt = generate_salt()
+            pw_hash = hash_password(pw, salt)
+            c.execute("INSERT INTO users (username, password_hash, salt) VALUES (?, ?, ?)",
+                      (user, pw_hash, salt))
+        print(f"{len(initial_users)} usuarios iniciales creados.")
+    # --- FIN NUEVO BLOQUE ---
+
     conn.commit()
     conn.close()
 
-    # Mensajes
+    # Mensajes (sin cambios)
     conn = sqlite3.connect(DB_MESSAGES, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute('''
@@ -54,7 +73,7 @@ def add_user(username: str, password_hash: str, salt: str):
 
 def get_user(username: str):
     conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
-    
+    # Devolver filas como objetos que permiten acceso por nombre de columna
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
     c.execute("SELECT * FROM users WHERE username=?", (username,))
@@ -70,21 +89,10 @@ def update_failed_attempts(username: str, attempts: int, lock_until: float):
     conn.commit()
     conn.close()
 
-def increment_message_count(username: str):
-    """Incrementa en uno el contador de mensajes de un usuario."""
-    conn = sqlite3.connect(DB_USERS, timeout=DB_TIMEOUT)
-    c = conn.cursor()
-    c.execute("UPDATE users SET message_count = message_count + 1 WHERE username=?", (username,))
-    conn.commit()
-    conn.close()
-
 def add_message(username: str, text: str, timestamp: str):
-    """Guarda un mensaje y actualiza el contador del usuario."""
     conn = sqlite3.connect(DB_MESSAGES, timeout=DB_TIMEOUT)
     c = conn.cursor()
     c.execute("INSERT INTO messages (user, text, timestamp) VALUES (?, ?, ?)",
               (username, text, timestamp))
     conn.commit()
     conn.close()
-    # Llama a la función para incrementar el contador
-    increment_message_count(username)
