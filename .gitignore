@@ -1,0 +1,9 @@
+# Ignorar logs
+*.log
+logs/
+
+# Ignorar bases de datos
+*.sqlite
+
+# Ignorar archivos comprimidos (como PAI2.zip)
+*.zip
