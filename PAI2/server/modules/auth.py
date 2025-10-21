@@ -1,3 +1,4 @@
+# auth.py
 import time
 from typing import Tuple
 from .storage import get_user, add_user, update_failed_attempts
@@ -25,8 +26,12 @@ def login(username: str, password: str) -> Tuple[str, str]:
     if not user_data:
         return "FAILED", "ERROR Invalid credentials or user does not exist"
     
-    # user_data es una tupla: (id, username, password_hash, salt, failed_attempts, lock_until)
-    user_id, _, password_hash_db, salt, failed_attempts, lock_until = user_data
+    # user_data es una tupla: (id, username, password_hash, salt, failed_attempts, lock_until, message_count)
+    
+    # --- MODIFICACIÓN ---
+    # Añadimos ', _' al final para desempaquetar la columna message_count (que no usamos aquí)
+    user_id, _, password_hash_db, salt, failed_attempts, lock_until, _ = user_data
+    # --- FIN MODIFICACIÓN ---
     
     now = time.time()
     if lock_until > now:
